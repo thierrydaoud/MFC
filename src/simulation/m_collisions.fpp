@@ -147,22 +147,20 @@ contains
 
     end subroutine s_initialize_collisions_module
 
-    !> Make collision_lookup hold the IB pair bound (when ib) and twice num_pairs EL pairs; it only grows. Contents are rebuilt by
-    !! every detection, so they are not kept.
+    !> Make collision_lookup hold num_pairs pairs, and the IB pair bound when ib; it only grows. Device data: contents are rebuilt
+    !! by every detection, so they are neither kept nor initialized. IB pairs also store their periodic images (columns 3-4).
     subroutine s_resize_collision_lookup(num_pairs)
 
         integer, intent(in) :: num_pairs
         integer             :: capacity
 
-        capacity = max(2*num_pairs, 1)
+        capacity = max(num_pairs, 1)
         if (ib) capacity = max(capacity, num_local_ibs_max*27*8)
         if (allocated(collision_lookup)) then
             if (size(collision_lookup, 1) >= capacity) return
             @:DEALLOCATE(collision_lookup)
         end if
-        @:ALLOCATE(collision_lookup(capacity, 4))
-        collision_lookup = 0
-        $:GPU_UPDATE(device='[collision_lookup]')
+        @:ALLOCATE(collision_lookup(capacity, merge(4, 2, ib)))
 
     end subroutine s_resize_collision_lookup
 
@@ -335,8 +333,8 @@ contains
 
         if (collision_model == 0) return
 
-        ! room for 12 contacts per owned particle (3D close packing), sized from the local count
-        if (12*num_particles > size(collision_lookup, 1)) call s_resize_collision_lookup(12*num_particles)
+        ! room for 6 pairs per owned particle (12 contacts in 3D close packing, each pair found once)
+        if (6*num_particles > size(collision_lookup, 1)) call s_resize_collision_lookup(6*num_particles)
 
         ! apply wall collisions; one thread per particle, so no atomics
         max_overlap = 0._wp
@@ -365,8 +363,8 @@ contains
         ! cell-list search; every pair in the lookup overlaps
         call s_detect_el_collisions(num_particles, num_halo, positions, radii, num_considered_collisions)
         if (num_considered_collisions > size(collision_lookup, 1)) then
-            ! more contacts than reserved (e.g. deep overlaps or unequal radii): grow to the count found and detect again
-            call s_resize_collision_lookup(num_considered_collisions)
+            ! more contacts than reserved (e.g. deep overlaps or unequal radii): grow past the count found and detect again
+            call s_resize_collision_lookup(num_considered_collisions + num_considered_collisions/2)
             call s_detect_el_collisions(num_particles, num_halo, positions, radii, num_considered_collisions)
         end if
 
