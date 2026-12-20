@@ -334,8 +334,8 @@ contains
 
         if (collision_model == 0) return
 
-        ! room for 6 pairs per owned particle (12 contacts in 3D close packing, each pair found once)
-        if (6*num_particles > size(collision_lookup, 1)) call s_resize_collision_lookup(6*num_particles)
+        ! 3D close packing needs 6 pairs per owned particle; 9 leaves room to grow without reallocating every step
+        if (6*num_particles > size(collision_lookup, 1)) call s_resize_collision_lookup(9*num_particles)
 
         ! apply wall collisions; one thread per particle, so no atomics
         max_overlap = 0._wp
